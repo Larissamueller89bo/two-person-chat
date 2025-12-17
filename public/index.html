@@ -1,0 +1,252 @@
+
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>2-Personen-Chat</title>
+
+<style>
+:root{
+  --bg:#0b141a;
+  --panel:#111b21;
+  --border:#1f2c33;
+  --text:#e9edef;
+  --muted:#8696a0;
+  --bubble-in:#202c33;
+  --bubble-out:#005c4b;
+  --btn:#00a884;
+  --btnText:#061a14;
+  --input:#111b21;
+}
+body{
+  margin:0;
+  font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
+  background:var(--bg);
+  color:var(--text);
+  max-width:760px;
+  margin:auto;
+  padding:12px;
+}
+h2{margin:8px 0 12px;}
+.bar,.footer,#log{
+  background:var(--panel);
+  border:1px solid var(--border);
+  border-radius:14px;
+}
+.bar,.footer{padding:10px;}
+.row{
+  display:flex;
+  gap:10px;
+  margin-top:10px;
+  flex-wrap:wrap;
+}
+input,button{
+  padding:12px;
+  border-radius:12px;
+  font-size:15px;
+}
+input{
+  background:var(--input);
+  color:var(--text);
+  border:1px solid var(--border);
+  flex:1;
+  min-width:160px;
+}
+input::placeholder{color:var(--muted);}
+button{
+  background:var(--btn);
+  color:var(--btnText);
+  border:none;
+  font-weight:700;
+  cursor:pointer;
+}
+#log{
+  margin-top:12px;
+  height:56vh;
+  overflow:auto;
+  padding:10px;
+}
+.status{
+  text-align:center;
+  color:var(--muted);
+  font-size:13px;
+  margin:10px 0;
+}
+.msg{display:flex;margin:8px 0;}
+.msg.me{justify-content:flex-end;}
+.bubble{
+  max-width:78%;
+  padding:10px 12px 8px;
+  border-radius:14px;
+  background:var(--bubble-in);
+  box-shadow:0 1px 0 rgba(0,0,0,.4);
+}
+.msg.me .bubble{background:var(--bubble-out);}
+.meta{
+  font-size:12px;
+  opacity:.7;
+  margin-bottom:4px;
+}
+.content{line-height:1.35;}
+.timeRow{
+  display:flex;
+  justify-content:flex-end;
+  margin-top:6px;
+}
+.time{
+  font-size:12px;
+  color: rgba(255,255,255,0.65);
+}
+.bubble img{
+  max-width:100%;
+  border-radius:10px;
+  margin-top:6px;
+  display:block;
+}
+@media(max-width:520px){
+  #log{height:60vh;}
+  button{width:100%;}
+}
+</style>
+</head>
+
+<body>
+<h2>2-Personen-Chat</h2>
+
+<div class="bar">
+  <div class="row">
+    <input id="name" placeholder="Dein Name">
+    <input id="room" placeholder="Pairing-Code (min. 12 Zeichen)">
+    <button id="joinBtn">Verbinden</button>
+  </div>
+</div>
+
+<div id="log"></div>
+
+<div class="footer">
+  <div class="row">
+    <input id="text" placeholder="Nachricht...">
+    <button id="sendBtn">Senden</button>
+  </div>
+  <div class="row">
+    <input id="caption" placeholder="Bildtext (optional)">
+    <input id="file" type="file" accept="image/*">
+    <button id="sendImgBtn">Bild senden</button>
+  </div>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const log = document.getElementById("log");
+const socket = io();
+let myName = "";
+
+function esc(s){
+  return String(s)
+    .replaceAll("&","&amp;")
+    .replaceAll("<","&lt;")
+    .replaceAll(">","&gt;");
+}
+function fmtTime(ts){
+  const d = new Date(ts || Date.now());
+  const hh = String(d.getHours()).padStart(2,"0");
+  const mm = String(d.getMinutes()).padStart(2,"0");
+  return `${hh}:${mm}`;
+}
+function addStatus(text){
+  const div = document.createElement("div");
+  div.className = "status";
+  div.textContent = text;
+  log.appendChild(div);
+  log.scrollTop = log.scrollHeight;
+}
+function addBubble({ from, html, ts }){
+  const row = document.createElement("div");
+  row.className = "msg" + (from === myName ? " me" : "");
+
+  const bubble = document.createElement("div");
+  bubble.className = "bubble";
+
+  const meta = document.createElement("div");
+  meta.className = "meta";
+  meta.textContent = from || "";
+  bubble.appendChild(meta);
+
+  const content = document.createElement("div");
+  content.className = "content";
+  content.innerHTML = html;
+  bubble.appendChild(content);
+
+  const timeRow = document.createElement("div");
+  timeRow.className = "timeRow";
+
+  const time = document.createElement("div");
+  time.className = "time";
+  time.textContent = fmtTime(ts);
+  timeRow.appendChild(time);
+
+  bubble.appendChild(timeRow);
+
+  row.appendChild(bubble);
+  log.appendChild(row);
+  log.scrollTop = log.scrollHeight;
+}
+
+document.getElementById("joinBtn").onclick = () => {
+  myName = document.getElementById("name").value.trim() || "Ich";
+  socket.emit("join", {
+    roomCode: document.getElementById("room").value.trim(),
+    name: myName
+  });
+};
+
+socket.on("join_ok", ({ roomCode }) => addStatus("Verbunden: " + roomCode));
+socket.on("join_denied", (x) => addStatus("Abgelehnt: " + x.reason));
+socket.on("status", (x) => addStatus(x.msg));
+
+socket.on("msg", (m) => addBubble({ from: m.from, html: esc(m.text), ts: m.ts }));
+socket.on("img", (m) => {
+  const cap = esc(m.caption || "");
+  addBubble({ from: m.from, html: `${cap}<br><img src="${m.url}">`, ts: m.ts });
+});
+
+// Text senden: Button + Enter
+function sendText(){
+  const t = document.getElementById("text");
+  const text = t.value.trim();
+  if (!text) return;
+  socket.emit("msg", { text });
+  t.value = "";
+}
+document.getElementById("sendBtn").onclick = sendText;
+document.getElementById("text").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.shiftKey) {
+    e.preventDefault();
+    sendText();
+  }
+});
+
+// Bild senden
+document.getElementById("sendImgBtn").onclick = async () => {
+  const fileEl = document.getElementById("file");
+  const file = fileEl.files[0];
+  if (!file) return;
+
+  const fd = new FormData();
+  fd.append("image", file);
+
+  const res = await fetch("/upload", { method: "POST", body: fd });
+  const { url } = await res.json();
+
+  socket.emit("img", {
+    url,
+    caption: document.getElementById("caption").value
+  });
+
+  document.getElementById("caption").value = "";
+  fileEl.value = "";
+};
+</script>
+</body>
+</html>
